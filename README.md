@@ -2,15 +2,18 @@
 
 A small collection of tools for creating and printing truck route cards.
 
-The React app includes a usage guide, route-card editor and print preview.
-It is a planning aid: independently check grid references, road conditions,
-vehicle dimensions, weight limits and other restrictions before travelling.
+The React app provides an OpenStreetMap-based route planner, vehicle settings,
+editable route cards and GPX export for ATAK. It also retains the basic editor
+and usage guide. It is a planning aid: independently check grid references,
+road conditions, vehicle dimensions, weight limits and other restrictions
+before travelling. It is not an approved operational tool.
 
 ## Available implementations
 
 | Implementation | Location | Status |
 | --- | --- | --- |
 | React web app | [`Workfolder/web-app-react`](Workfolder/web-app-react) | Available |
+| PowerShell Excel tools | [`Workfolder/powershell`](Workfolder/powershell) | Available |
 | Python command-line tool | [`Workfolder/cli-tool-python`](Workfolder/cli-tool-python) | Available |
 | Spreadsheet template | [`Workfolder/spreadsheet-template`](Workfolder/spreadsheet-template) | Available |
 | Electron desktop app | [`Workfolder/desktop-app-electron`](Workfolder/desktop-app-electron) | Planned |
@@ -25,15 +28,17 @@ npm ci
 npm start
 ```
 
-Enter the journey details, choose miles or kilometres, add route legs and
-check the preview. Select **Print / Save as PDF**, then choose an A4 layout
-and your printer or the browser's PDF option. Check long cards in print preview.
+Click the map or search to add waypoints, enter the vehicle dimensions and
+select **Plan route**. Add intermediate waypoints for stops and record halt
+details in the instructions. Review the route, restrictions and editable
+serials before printing or exporting. The
+[web app guide](Workfolder/web-app-react/README.md) explains GPX export,
+draft migration, privacy and limitations.
 
-One draft is saved automatically in the current browser when local storage is
-available. It is not a backup and can be removed by browser settings.
-**Clear card** asks for confirmation before removing the draft. The app does
-not send route details to an application server, although the hosting provider
-may log visits. Internet-independent operation is not guaranteed.
+The planner and basic editor keep separate browser-local drafts. Browser storage
+is not a backup: export JSON for safekeeping. Map, search, routing and
+restriction providers receive relevant locations and potentially vehicle
+details; use fictional or non-sensitive data with public services.
 
 For a production build:
 
@@ -52,7 +57,7 @@ then inspect the workflow run under **Actions**. Repository permissions,
 environment protection or administrative setup may require an owner.
 
 The configured project URL is
-`https://swight-uk.github.io/RoadRouteCardMaker/`; the app is not necessarily
+<https://swight-uk.github.io/RoadRouteCardMaker/>; the app is not necessarily
 published until the workflow succeeds. Its `homepage` setting controls the
 asset base path; update it and rebuild if the repository path or hosting
 domain changes. GitHub Pages has

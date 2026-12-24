@@ -1,9 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import './App.css';
+import { BASIC_DRAFT_KEY as STORAGE_KEY, BASIC_LEG_FIELDS as legFields, isValidBasicDraft } from './io/basicDraft';
 
-const STORAGE_KEY = 'road-route-card-draft-v1';
-const legFields = ['from', 'to', 'distance', 'direction', 'description'];
-const formFields = ['driver', 'truck', 'route', 'stops', 'date'];
 const newLeg = () => ({ from: '', to: '', distance: '', direction: '', description: '' });
 const newCard = () => ({
     form: { driver: '', truck: '', route: '', stops: '', date: '' },
@@ -11,20 +9,12 @@ const newCard = () => ({
     legs: [newLeg()]
 });
 
-function isValidCard(card) {
-    return card && typeof card === 'object' && card.form &&
-        formFields.every(field => typeof card.form[field] === 'string') &&
-        ['miles', 'kilometres'].includes(card.unit) &&
-        Array.isArray(card.legs) && card.legs.length > 0 &&
-        card.legs.every(leg => leg && legFields.every(field => typeof leg[field] === 'string'));
-}
-
 function loadDraft() {
     try {
         const saved = window.localStorage.getItem(STORAGE_KEY);
         if (saved === null) return { card: newCard(), error: '', blocked: false };
         const card = JSON.parse(saved);
-        if (isValidCard(card)) return { card, error: '', blocked: false };
+        if (isValidBasicDraft(card)) return { card, error: '', blocked: false };
     } catch (error) {
         if (!(error instanceof SyntaxError)) {
             return { card: newCard(), error: 'Local storage is unavailable. Your changes may not be saved.', blocked: true };
@@ -88,6 +78,7 @@ function App() {
                 <h1>Plan a clear, printable route card</h1>
                 <p>Enter your journey details and route legs, then print or save your card as a PDF.</p>
                 <nav aria-label="Main navigation">
+                    <a href={process.env.PUBLIC_URL + '/'}>Open route planner</a>
                     <a className="button" href="#generator">Create a route card</a>
                     <a href="#how-to">How to use</a>
                     <a href="#privacy">Privacy and safety</a>
@@ -98,7 +89,7 @@ function App() {
                 <section id="generator" className="generator" aria-labelledby="generator-title">
                     <div className="screen-only">
                         <h2 id="generator-title">Truck Route Card Generator</h2>
-                        <p>Details are saved as one draft in this browser when local storage is available.</p>
+                        <p>This basic editor saves its own draft in this browser when local storage is available. The route planner has a separate draft.</p>
                         {storageError && <p className="notice error" role="alert">{storageError}</p>}
                     </div>
                     <form className="route-form screen-only" onSubmit={event => event.preventDefault()}>
@@ -200,7 +191,7 @@ function App() {
                 <section id="privacy" className="information screen-only">
                     <h2>Privacy and safety</h2>
                     <p>Your draft stays in this browser's local storage; it is not sent to an application server. It is specific to this browser and device, can be removed by browser settings, and is not a backup. Hosting providers may log visits.</p>
-                    <p className="notice"><strong>Check your route:</strong> This tool does not verify grid references, road conditions, vehicle dimensions, weight limits or other restrictions. Independently check the route and vehicle suitability before travelling.</p>
+                    <p className="notice"><strong>Check your route:</strong> This basic editor does not verify grid references, road conditions, vehicle dimensions, weight limits or other restrictions. The route planner's checks are advisory only. Independently check the route and vehicle suitability before travelling.</p>
                     <p>Other options: <a href="https://github.com/SWight-UK/RoadRouteCardMaker/tree/main/Workfolder/spreadsheet-template">spreadsheet template</a>, <a href="https://github.com/SWight-UK/RoadRouteCardMaker/tree/main/Workfolder/cli-tool-python">Python CLI</a>, <a href="https://github.com/SWight-UK/RoadRouteCardMaker">source code</a> and <a href="https://github.com/SWight-UK/RoadRouteCardMaker/issues">feedback</a>.</p>
                 </section>
             </main>
