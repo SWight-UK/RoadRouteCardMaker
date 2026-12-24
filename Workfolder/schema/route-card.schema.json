@@ -6,10 +6,11 @@
   "required": ["schemaVersion", "instructions", "serials"],
   "properties": {
     "schemaVersion": { "enum": [1, 2], "description": "2 = current layout. Version 1 cards (old 1-17 instruction keys) are migrated on load." },
+    "mode": { "enum": ["civilian", "military"], "description": "Card presentation mode. Cards without a mode use the legacy military layout." },
     "title": { "type": "string" },
     "basicDetails": {
       "type": "object",
-      "description": "Optional information copied from the basic route-card editor.",
+      "description": "Civilian journey information.",
       "properties": {
         "driver": { "type": "string" },
         "truck": { "type": "string" },

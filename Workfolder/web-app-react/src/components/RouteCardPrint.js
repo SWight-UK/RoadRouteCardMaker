@@ -1,5 +1,5 @@
 import React from 'react';
-import { INSTRUCTION_ITEMS, ROUTE_COLUMNS } from '../model/routeCard';
+import { CIVILIAN_FIELDS, civilianFieldValue, INSTRUCTION_ITEMS, ROUTE_COLUMNS } from '../model/routeCard';
 
 // Printable card layout: INSTRUCTIONS in two columns (1-8 left, 9-16 right) then ROUTE DETAILS.
 export default function RouteCardPrint({ card, serials, routeWarning }) {
@@ -24,11 +24,27 @@ export default function RouteCardPrint({ card, serials, routeWarning }) {
     return (
         <div className="route-card print-card">
             <h2>{card.title || 'Route Card'}</h2>
-            <h4>INSTRUCTIONS</h4>
-            <div className="instr-cols">
-                <div>{INSTRUCTION_ITEMS.filter(it => it.no <= 8).map(item)}</div>
-                <div>{INSTRUCTION_ITEMS.filter(it => it.no > 8).map(item)}</div>
-            </div>
+            {card.mode === 'civilian' ? (
+                <>
+                    <h4>JOURNEY DETAILS</h4>
+                    <div className="civilian-print">
+                        {CIVILIAN_FIELDS.map(field => (
+                            <div key={field.key} className="instr">
+                                <span className="instr-label">{field.label}</span>
+                                <span className="instr-value">{civilianFieldValue(field, card, serials)}</span>
+                            </div>
+                        ))}
+                    </div>
+                </>
+            ) : (
+                <>
+                    <h4>INSTRUCTIONS</h4>
+                    <div className="instr-cols">
+                        <div>{INSTRUCTION_ITEMS.filter(it => it.no <= 8).map(item)}</div>
+                        <div>{INSTRUCTION_ITEMS.filter(it => it.no > 8).map(item)}</div>
+                    </div>
+                </>
+            )}
             <h4>ROUTE DETAILS</h4>
             <table className="route-table">
                 <thead>

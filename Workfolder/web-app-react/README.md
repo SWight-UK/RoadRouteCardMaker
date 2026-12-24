@@ -1,9 +1,9 @@
 # Road Movement Route Card Maker
 
 The browser app plans routes using OpenStreetMap data and produces an editable
-route card, print preview, JSON and GPX. The primary planner includes vehicle
-dimensions and an advisory restriction check. The **Usage guide and basic card
-editor** link opens the original basic editor at `?simple=1`.
+route card, print preview, JSON and GPX. One planner provides both civilian
+and advanced/military card modes, with vehicle dimensions and an advisory
+restriction check in both.
 
 **Safety:** this is a planning aid, not an approved operational tool. OSM
 data, router results and restriction checks can be incomplete or incorrect.
@@ -14,8 +14,8 @@ conditions and access before travelling; a clear result is not clearance.
 
 1. Click the map or search for a place to add waypoints. Drag markers to adjust
    them; rename, reorder or remove them in the Waypoints panel. Add
-   intermediate waypoints for planned stops, and enter halt details in
-   instruction 9. The planner does not schedule stop durations.
+   intermediate waypoints for planned stops, and enter stop or halt details in
+   the card. The planner does not schedule stop durations.
 2. Select a routing engine, serial mode, location format and units, then enter
    vehicle height, width, length, weight, axle load and hazmat status as
    appropriate. Valhalla and OpenRouteService offer truck-aware routing;
@@ -26,8 +26,9 @@ conditions and access before travelling; a clear result is not clearance.
    again or rebuilding edited serials can replace edits and asks for
    confirmation.
 4. Select **Check HGV restrictions** to query OSM through Overpass. Matches
-   appear on the map and in Critical Points, but can include nearby features
-   that are not on the road and do not guarantee coverage.
+   appear on the map and in Important notes (Critical Points in military mode),
+   but can include nearby features that are not on the road and do not
+   guarantee coverage.
 5. Use **Print / PDF** and inspect the browser print preview, especially page
    breaks on long cards. Use **Export JSON** to save an editable copy. The
    [PowerShell Excel tools](../powershell/README.md) can create a workbook from
@@ -38,21 +39,29 @@ live route geometry is not saved. Changes to waypoints, vehicle or routing
 provider also make the route stale. Replan before checking restrictions or
 exporting GPX; the print preview warns when its route is stale.
 
-## Drafts and basic editor
+## Card modes and drafts
 
-The planner and basic editor autosave separately in the current browser when
-local storage is available. These drafts are not backups and can be removed
-by browser settings. Save JSON copies elsewhere. Storage problems are shown
-in the app; an unreadable planner draft is preserved until you explicitly
-discard it. If another tab changes the planner draft, autosave pauses until
-you resolve the conflict.
+New cards start in **Civilian** mode. Enter driver, vehicle, date, route
+description, start, destination, average speed, stops and important notes.
+Start and destination location summaries follow the first and last route-table
+endpoints; select a grid-reference location format if required. Stop notes do
+not add map waypoints. Review the start and destination names when replanning.
+Changing distance units does not convert manually entered distance values.
+**Advanced / military** shows the full instruction
+set, including convoy fields and the separately editable release point.
+Both modes use the same map, vehicle settings, route table and GPX export.
 
-From the planner, **Review basic-editor draft** lets you preview and
-explicitly copy an existing basic draft. Copying replaces the current planner
-card only after confirmation and leaves the original basic draft intact.
-Driver, truck, route, stops and date become editable Basic card details; stops
-remain text and are not converted into map coordinates. Leg text and distance
-values are preserved. Changing units does not convert those values.
+Switching modes retains hidden values. Print/PDF shows only the selected
+mode, but **JSON backups retain both modes' values**. Excel workbooks also
+retain hidden values on supporting sheets. Neither is a privacy filter.
+Older planner cards without a mode open in the military layout. The previous
+separate basic editor is no longer offered; its browser storage is not deleted.
+
+The planner autosaves in the current browser when local storage is available.
+This draft is not a backup and can be removed by browser settings. Save JSON
+copies elsewhere. Storage problems are shown in the app; an unreadable draft
+is preserved until you explicitly discard it. If another tab changes the
+planner draft, autosave pauses until you resolve the conflict.
 
 ## GPX for ATAK
 

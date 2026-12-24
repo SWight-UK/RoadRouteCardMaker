@@ -3,9 +3,7 @@ import ReactDOM from 'react-dom/client';
 import './index.css';
 import reportWebVitals from './reportWebVitals';
 
-const App = React.lazy(() => new URLSearchParams(window.location.search).has('simple')
-  ? import('./App')
-  : import('./Planner'));
+const App = React.lazy(() => import('./Planner'));
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

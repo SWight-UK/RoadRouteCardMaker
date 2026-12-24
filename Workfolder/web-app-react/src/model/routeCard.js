@@ -1,4 +1,45 @@
 export const SCHEMA_VERSION = 2;
+export const CARD_MODES = ['civilian', 'military'];
+export const DETAIL_FIELDS = ['driver', 'truck', 'route', 'stops', 'date'];
+
+export const CIVILIAN_FIELDS = [
+    { source: 'basicDetails', key: 'driver', label: 'Driver name' },
+    { source: 'basicDetails', key: 'truck', label: 'Vehicle registration' },
+    { source: 'basicDetails', key: 'date', label: 'Date' },
+    { source: 'basicDetails', key: 'route', label: 'Route description' },
+    { source: 'instructions', key: 'movFrom', label: 'Start' },
+    { source: 'instructions', key: 'movTo', label: 'Destination' },
+    { source: 'route', key: 'from', label: 'Start location (from route table)' },
+    { source: 'route', key: 'to', label: 'Destination location (from route table)' },
+    { source: 'instructions', key: 'averageSpeed', label: 'Average speed' },
+    { source: 'basicDetails', key: 'stops', label: 'Stops', multiline: true },
+    { source: 'instructions', key: 'criticalPts', label: 'Important notes', multiline: true },
+];
+
+export function civilianFieldValue(field, card, serials) {
+    if (field.source === 'route') {
+        const serial = field.key === 'from' ? serials[0] : serials[serials.length - 1];
+        return serial?.[field.key] || '';
+    }
+    return card[field.source][field.key] || '';
+}
+
+const OSM_BLOCK_START = '--- OSM restrictions (verify locally) ---';
+
+export function splitCriticalPoints(text = '') {
+    const index = text.indexOf(OSM_BLOCK_START);
+    if (index < 0) return { notes: text, restrictions: '' };
+    const prefix = text.slice(0, index);
+    const suffix = text.slice(index + OSM_BLOCK_START.length);
+    return {
+        notes: prefix.endsWith('\r\n') ? prefix.slice(0, -2) : prefix.endsWith('\n') ? prefix.slice(0, -1) : prefix,
+        restrictions: suffix.startsWith('\r\n') ? suffix.slice(2) : suffix.startsWith('\n') ? suffix.slice(1) : suffix
+    };
+}
+
+export function mergeCriticalPoints(notes, restrictions) {
+    return restrictions ? `${notes ? `${notes}\n` : ''}${OSM_BLOCK_START}\n${restrictions}` : notes;
+}
 
 // INSTRUCTIONS block, worded as in the short-form field book (items 1-16).
 // An item has either a single `key` or `groups` of sub-fields; `group.label` is an optional sub-heading.
@@ -119,6 +160,7 @@ export function defaultVehicle() {
 export function newRouteCard() {
     return {
         schemaVersion: SCHEMA_VERSION,
+        mode: 'civilian',
         title: 'Route Card',
         basicDetails: { driver: '', truck: '', route: '', stops: '', date: '' },
         instructions: defaultInstructions(),
@@ -136,6 +178,7 @@ export function validateRouteCard(card) {
     const errors = [];
     if (!card || typeof card !== 'object') return ['Not an object'];
     if (card.schemaVersion !== SCHEMA_VERSION && card.schemaVersion !== 1) errors.push(`Unsupported schemaVersion ${card.schemaVersion}`);
+    if (card.mode !== undefined && !CARD_MODES.includes(card.mode)) errors.push(`Unsupported card mode ${card.mode}`);
     if (!card.instructions || typeof card.instructions !== 'object') errors.push('Missing instructions');
     if (!Array.isArray(card.serials)) errors.push('serials must be an array');
     if (card.waypoints !== undefined && !Array.isArray(card.waypoints)) errors.push('waypoints must be an array');
@@ -152,6 +195,7 @@ export function normaliseRouteCard(card) {
         ...base,
         ...card,
         schemaVersion: SCHEMA_VERSION,
+        mode: card.mode ?? 'military',
         basicDetails: { ...base.basicDetails, ...(card.basicDetails || {}) },
         instructions: { ...base.instructions, ...instructions },
         vehicle: { ...base.vehicle, ...(card.vehicle || {}) },

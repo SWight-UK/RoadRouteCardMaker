@@ -8,8 +8,8 @@ import RouteDetailsEditor from './components/RouteDetailsEditor';
 import RouteCardPrint from './components/RouteCardPrint';
 import Splitter from './components/Splitter';
 import GpxExportPanel from './components/GpxExportPanel';
-import BasicDraftPanel from './components/BasicDraftPanel';
-import { newRouteCard } from './model/routeCard';
+import CivilianDetails from './components/CivilianDetails';
+import { mergeCriticalPoints, newRouteCard, splitCriticalPoints } from './model/routeCard';
 import { getRoute } from './routing/routers';
 import { reverseGeocode } from './routing/geocode';
 import { addBlankSerial, buildSerials, derivedStartRelease, editSerial, mergeWithNext, recompute, removeSerial, resolveInstructions, setCheckpoint, splitSerial } from './card/serials';
@@ -20,7 +20,6 @@ import { loadPlannerDraft, parsePlannerCard, PLANNER_DRAFT_KEY } from './io/plan
 const ORS_KEY_STORAGE = 'routecard.orsApiKey';
 const LAYOUT_STORAGE = 'routecard.layout';
 const DEFAULT_LAYOUT = { sideWidth: 340, mapHeight: 560 };
-const OSM_BLOCK_START = '--- OSM restrictions (verify locally) ---';
 
 function loadPreferences() {
     try {
@@ -41,13 +40,6 @@ function loadPreferences() {
     } catch (error) {
         return { layout: DEFAULT_LAYOUT, apiKey: '', error: 'Saved planner preferences could not be read.' };
     }
-}
-
-// Replace the auto-generated block in Critical pts, keeping anything the user typed above it.
-function mergeCriticalPts(existing, generated) {
-    const userPart = (existing || '').split(OSM_BLOCK_START)[0].trimEnd();
-    if (!generated) return userPart;
-    return `${userPart ? `${userPart}\n` : ''}${OSM_BLOCK_START}\n${generated}`;
 }
 
 const routeRequestKey = card => JSON.stringify({
@@ -195,7 +187,7 @@ export default function App() {
                     ...c.instructions,
                     movFrom: c.instructions.movFrom || c.waypoints[0].name || '',
                     movTo: c.instructions.movTo || c.waypoints[c.waypoints.length - 1].name || '',
-                    criticalPts: mergeCriticalPts(c.instructions.criticalPts, '')
+                    criticalPts: mergeCriticalPoints(splitCriticalPoints(c.instructions.criticalPts).notes, '')
                 },
             }));
             if (!r.truckAware) setInfo('Routed with a car profile - truck restrictions were NOT considered.');
@@ -237,7 +229,7 @@ export default function App() {
             setCard(c => ({
                 ...c,
                 restrictions,
-                instructions: { ...c.instructions, criticalPts: mergeCriticalPts(c.instructions.criticalPts, criticalPointsText(restrictions)) },
+                instructions: { ...c.instructions, criticalPts: mergeCriticalPoints(splitCriticalPoints(c.instructions.criticalPts).notes, criticalPointsText(restrictions)) },
             }));
             setInfo(`${restrictions.length} restriction(s) found: ${onRoute} on route, ${conflicts} conflicting with the vehicle profile.`);
         } catch (e) {
@@ -264,7 +256,13 @@ export default function App() {
         <div className="App">
             <header className="no-print">
                 <h1>Road Movement Route Card Maker</h1>
-                <p><a href={`${process.env.PUBLIC_URL}/?simple=1`}>Usage guide and basic card editor</a></p>
+                <label className="mode-selector">Card mode
+                    <select value={card.mode} onChange={event => update({ mode: event.target.value })}>
+                        <option value="civilian">Civilian</option>
+                        <option value="military">Advanced / military</option>
+                    </select>
+                </label>
+                <p><a href="#usage-guide">How to use this planner</a></p>
                 <p className="warning">Map tiles, place searches, routing and restriction checks use external services.
                     Those providers receive relevant locations and, when routing, vehicle details. Use fictional or non-sensitive data.
                     Independently verify the route, vehicle limits and current road conditions.</p>
@@ -351,8 +349,12 @@ export default function App() {
             </main>
 
             <div className="no-print">
-                <BasicDraftPanel details={card.basicDetails} onDetails={basicDetails => update({ basicDetails })} onCopy={replaceCard} />
-                <InstructionsForm instructions={card.instructions} derived={derivedStartRelease(serials)} onChange={instructions => update({ instructions })} />
+                {card.mode === 'civilian' ? (
+                    <CivilianDetails card={card} serials={serials} onDetails={basicDetails => update({ basicDetails })}
+                        onInstructions={instructions => update({ instructions })} />
+                ) : (
+                    <InstructionsForm instructions={card.instructions} derived={derivedStartRelease(serials)} onChange={instructions => update({ instructions })} />
+                )}
                 <RouteDetailsEditor
                     serials={serials}
                     onEdit={(i, k, v) => setSerials(s => editSerial(s, i, k, v))}
@@ -369,6 +371,16 @@ export default function App() {
                 <RouteCardPrint card={{ ...card, instructions: resolveInstructions(card.instructions, serials) }} serials={serials}
                     routeWarning={requiresReplan ? 'Route and restriction details may be outdated. Replan and verify before use.' : ''} />
             </div>
+            <section id="usage-guide" className="panel no-print">
+                <h3>How to use</h3>
+                <ol>
+                    <li>Click the map or search to add waypoints, including any stops on the route.</li>
+                    <li>Set vehicle dimensions and choose a routing provider, then plan the route and check restrictions.</li>
+                    <li>Review the journey details, route table and print preview before printing or exporting.</li>
+                </ol>
+                <p>Switch modes without losing details. JSON backups retain fields hidden by the current mode; they are not privacy-filtered.</p>
+                <p>Drafts are saved in this browser when storage is available and are not backups. Export JSON to keep a copy.</p>
+            </section>
         </div>
     );
 }

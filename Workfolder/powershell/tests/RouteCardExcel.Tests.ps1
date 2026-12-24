@@ -69,7 +69,7 @@ Describe 'ConvertFrom-RouteCardXlsx' {
         $card.waypoints[1].name | Should -Be 'Andover'
     }
 
-    It 'round-trips basic editor metadata without evaluating it as a formula' {
+    It 'round-trips journey details without evaluating them as formulas' {
         $card = Get-Content $script:Sample -Raw | ConvertFrom-Json
         $card | Add-Member -NotePropertyName basicDetails -NotePropertyValue ([pscustomobject]@{
             driver = '=literal'; truck = 'T1'; route = 'Delivery'; stops = 'First, second'; date = '2026-10-12'
@@ -87,6 +87,72 @@ Describe 'ConvertFrom-RouteCardXlsx' {
         $restored.basicDetails.truck | Should -Be 'T1'
         $restored.basicDetails.stops | Should -Be 'First, second'
         $restored.basicDetails.date | Should -Be '2026-10-12'
+    }
+}
+
+Describe 'Civilian and military workbooks' {
+    It 'prints civilian details while retaining hidden instructions and edited values' {
+        $card = Get-Content $script:Sample -Raw | ConvertFrom-Json
+        $card | Add-Member -NotePropertyName mode -NotePropertyValue 'civilian'
+        $card | Add-Member -NotePropertyName basicDetails -NotePropertyValue ([pscustomobject]@{
+            driver = '=literal'; truck = 'T1'; route = 'Delivery'; stops = 'First, second'; date = '2026-10-12'
+        })
+        $card.instructions.timeBetweenPackets = 'private packet interval'
+        $card.instructions.contactTelSqnOps = '=hidden'
+        $json = Join-Path $TestDrive 'civilian.json'
+        $card | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $json -Encoding UTF8
+        $xlsx = New-RouteCardXlsx -Path $json -OutputPath (Join-Path $TestDrive 'civilian.xlsx')
+        $pkg = Open-ExcelPackage -Path $xlsx.FullName
+        try {
+            $ws = $pkg.Workbook.Worksheets['Route Card']
+            $ws.Cells['A3'].Text | Should -Be 'JOURNEY DETAILS'
+            $ws.Cells['C4'].Value | Should -Be '=literal'
+            $ws.Cells['C4'].Formula | Should -BeNullOrEmpty
+            $ws.Cells['C10'].Text | Should -Be $card.serials[0].from
+            $ws.Cells['C11'].Text | Should -Be $card.serials[-1].to
+            $printed = ($ws.Cells['A1:H19'] | ForEach-Object Text) -join '|'
+            $printed | Should -Not -Match 'Packet Intervals|Convoy Flags|Sqn Ops|private packet interval|=hidden'
+            $planner = $pkg.Workbook.Worksheets['Planner Data']
+            $hiddenRow = (3..$planner.Dimension.End.Row | Where-Object { $planner.Cells.Item($_, 1).Text -eq 'instruction.contactTelSqnOps' })[0]
+            $planner.Cells.Item($hiddenRow, 2).Value | Should -Be '=hidden'
+            $planner.Cells.Item($hiddenRow, 2).Formula | Should -BeNullOrEmpty
+            $ws.Cells['C4'].Value = 'Edited driver'
+            $ws.Cells['C8'].Value = 'Edited start'
+            $ws.Cells['F6'].Value = 'Edited important notes'
+        }
+        finally { Close-ExcelPackage $pkg }
+        $restored = ConvertFrom-RouteCardXlsx -Path $xlsx.FullName | ConvertFrom-Json
+        $restored.mode | Should -Be 'civilian'
+        $restored.basicDetails.driver | Should -Be 'Edited driver'
+        $restored.basicDetails.stops | Should -Be 'First, second'
+        $restored.instructions.movFrom | Should -Be 'Edited start'
+        $restored.instructions.criticalPts | Should -Be 'Edited important notes'
+        $restored.instructions.timeBetweenPackets | Should -Be 'private packet interval'
+        $restored.instructions.contactTelSqnOps | Should -Be '=hidden'
+        $restored.serials.Count | Should -Be 3
+    }
+
+    It 'retains civilian details and military mode when the military card is edited' {
+        $card = Get-Content $script:Sample -Raw | ConvertFrom-Json
+        $card | Add-Member -NotePropertyName mode -NotePropertyValue 'military'
+        $card | Add-Member -NotePropertyName basicDetails -NotePropertyValue ([pscustomobject]@{
+            driver = 'Alex'; truck = 'T1'; route = 'Delivery'; stops = 'Stop'; date = '2026-10-12'
+        })
+        $json = Join-Path $TestDrive 'military.json'
+        $card | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $json -Encoding UTF8
+        $xlsx = New-RouteCardXlsx -Path $json -OutputPath (Join-Path $TestDrive 'military.xlsx')
+        $pkg = Open-ExcelPackage -Path $xlsx.FullName
+        try {
+            $ws = $pkg.Workbook.Worksheets['Route Card']
+            $ws.Cells['A3'].Text | Should -Be 'INSTRUCTIONS'
+            $ws.Cells['E9'].Text | Should -Be '14. Convoy Flags'
+            $ws.Cells['C10'].Value = 'Edited interval'
+        }
+        finally { Close-ExcelPackage $pkg }
+        $restored = ConvertFrom-RouteCardXlsx -Path $xlsx.FullName | ConvertFrom-Json
+        $restored.mode | Should -Be 'military'
+        $restored.instructions.timeBetweenPackets | Should -Be 'Edited interval'
+        $restored.basicDetails.driver | Should -Be 'Alex'
     }
 }
 
