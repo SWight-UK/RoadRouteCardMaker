@@ -58,6 +58,24 @@ $script:Layout = @{
     )
 }
 
+$script:CivilianLayout = @{
+    Left = [ordered]@{
+        driver = @{ Row = 4; Label = 'Driver name'; Source = 'basicDetails' }
+        truck = @{ Row = 5; Label = 'Vehicle registration'; Source = 'basicDetails' }
+        date = @{ Row = 6; Label = 'Date'; Source = 'basicDetails' }
+        route = @{ Row = 7; Label = 'Route description'; Source = 'basicDetails' }
+        movFrom = @{ Row = 8; Label = 'Start'; Source = 'instructions' }
+        movTo = @{ Row = 9; Label = 'Destination'; Source = 'instructions' }
+        from = @{ Row = 10; Label = 'Start location (from route table)'; Source = 'route' }
+        to = @{ Row = 11; Label = 'Destination location (from route table)'; Source = 'route' }
+    }
+    Right = [ordered]@{
+        averageSpeed = @{ Row = 4; Label = 'Average speed'; Source = 'instructions' }
+        stops = @{ Row = 5; Label = 'Stops'; Source = 'basicDetails' }
+        criticalPts = @{ Row = 6; Label = 'Important notes'; Source = 'instructions'; LastRow = 19 }
+    }
+}
+
 function Get-Prop {
     param($Object, [string]$Name, $Default = '')
     if ($null -ne $Object -and $Object.PSObject.Properties[$Name] -and $null -ne $Object.$Name) { return $Object.$Name }
@@ -147,6 +165,8 @@ function New-RouteCardXlsx {
         $card = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
         $version = Get-Prop $card 'schemaVersion' 0
         if ($version -notin 1, 2) { throw "Unsupported route card schemaVersion in '$Path'." }
+        $mode = Get-Prop $card 'mode' 'military'
+        if ($mode -notin 'civilian', 'military') { throw "Unsupported route card mode '$mode'." }
         if (-not $OutputPath) { $OutputPath = [IO.Path]::ChangeExtension(($Path -replace '\.routecard\.json$', '.json'), '.xlsx') }
         $OutputPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputPath)
         if ((Test-Path -LiteralPath $OutputPath) -and -not $Force) { throw "'$OutputPath' exists. Use -Force to overwrite." }
@@ -154,9 +174,11 @@ function New-RouteCardXlsx {
         if (Test-Path -LiteralPath $OutputPath) { Remove-Item -LiteralPath $OutputPath -Force }
 
         $L = $script:Layout
-        $instr = Get-Prop $card 'instructions' ([pscustomobject]@{})
-        if ($version -eq 1) { $instr = ConvertTo-InstructionsV2 $instr }
-        $instr = Add-DerivedStartRelease $instr (Get-Prop $card 'serials' @())
+        $savedInstructions = Get-Prop $card 'instructions' ([pscustomobject]@{})
+        if ($version -eq 1) { $savedInstructions = ConvertTo-InstructionsV2 $savedInstructions }
+        $serials = @(Get-Prop $card 'serials' @())
+        $instr = Add-DerivedStartRelease $savedInstructions $serials
+        $basic = Get-Prop $card 'basicDetails' ([pscustomobject]@{})
         $pkg = Open-ExcelPackage -Path $OutputPath -Create
         try {
             $ws = Add-Worksheet -ExcelPackage $pkg -WorksheetName $L.Sheet
@@ -171,40 +193,79 @@ function New-RouteCardXlsx {
             $ws.Cells['A1'].Style.Font.Size = 14
             $ws.Cells['A1'].Style.HorizontalAlignment = 'Center'
 
-            # INSTRUCTIONS
-            $ws.Cells['A3'].Value = 'INSTRUCTIONS'
+            $ws.Cells['A3'].Value = if ($mode -eq 'civilian') { 'JOURNEY DETAILS' } else { 'INSTRUCTIONS' }
             $ws.Cells['A3'].Style.Font.Bold = $true
             $ws.Cells['A3'].Style.Font.UnderLine = $true
 
-            foreach ($key in $L.Left.Keys) {
-                $r = $L.Left[$key].Row
-                $ws.Cells["A$r"].Value = $L.Left[$key].Label
-                $ws.Cells["A${r}:B$r"].Merge = $true
-                $ws.Cells["C$r"].Value = Get-InstructionValue $instr $key $L.Left[$key]
-                $ws.Cells["C${r}:D$r"].Merge = $true
-                $ws.Cells["C${r}:D$r"].Style.Border.Bottom.Style = 'Dotted'
-            }
-
-            foreach ($key in $L.Right.Keys) {
-                $spec = $L.Right[$key]
-                $r = $spec.Row
-                $last = if ($spec.ContainsKey('LastRow')) { $spec.LastRow } else { $r }
-                $ws.Cells["E$r"].Value = $spec.Label
-                $ws.Cells["E$r"].Style.VerticalAlignment = 'Top'
-                $ws.Cells["F$r"].Value = Get-InstructionValue $instr $key $spec
-                $range = $ws.Cells["F${r}:H$last"]
-                $range.Merge = $true
-                $range.Style.WrapText = $true
-                $range.Style.VerticalAlignment = 'Top'
-                $range.Style.Border.Bottom.Style = 'Dotted'
-                if ($key -eq 'criticalPts') {
-                    $lines = ([string](Get-Prop $instr $key) -split "`n").Count
-                    $height = [Math]::Max(15, [Math]::Ceiling($lines * 13.5 / ($last - $r + 1)))
-                    for ($k = $r; $k -le $last; $k++) { $ws.Row($k).Height = $height }
+            if ($mode -eq 'civilian') {
+                foreach ($side in 'Left', 'Right') {
+                    $layout = $script:CivilianLayout[$side]
+                    foreach ($key in $layout.Keys) {
+                        $spec = $layout[$key]
+                        $r = $spec.Row
+                        $last = if ($spec.ContainsKey('LastRow')) { $spec.LastRow } else { $r }
+                        $labelCol = if ($side -eq 'Left') { 'A' } else { 'E' }
+                        $valueCol = if ($side -eq 'Left') { 'C' } else { 'F' }
+                        $endCol = if ($side -eq 'Left') { 'D' } else { 'H' }
+                        $value = switch ($spec.Source) {
+                            'basicDetails' { Get-Prop $basic $key }
+                            'instructions' { Get-Prop $instr $key }
+                            'route' {
+                                if ($serials.Count) {
+                                    if ($key -eq 'from') { Get-Prop $serials[0] 'from' }
+                                    else { Get-Prop $serials[-1] 'to' }
+                                }
+                            }
+                        }
+                        $ws.Cells["$labelCol$r"].Value = $spec.Label
+                        $ws.Cells["$labelCol$r"].Style.WrapText = $true
+                        if ($side -eq 'Left') { $ws.Cells["A${r}:B$r"].Merge = $true }
+                        if ($spec.Source -eq 'route') { $ws.Row($r).Height = 28 }
+                        $ws.Cells["$valueCol$r"].Value = [string]$value
+                        $range = $ws.Cells["${valueCol}${r}:${endCol}$last"]
+                        $range.Merge = $true
+                        $range.Style.WrapText = $true
+                        $range.Style.VerticalAlignment = 'Top'
+                        $range.Style.Border.Bottom.Style = 'Dotted'
+                        if ($key -eq 'criticalPts') {
+                            $lines = ([string]$value -split "`n").Count
+                            $height = [Math]::Max(15, [Math]::Ceiling($lines * 13.5 / ($last - $r + 1)))
+                            for ($k = $r; $k -le $last; $k++) { $ws.Row($k).Height = [Math]::Max($ws.Row($k).Height, $height) }
+                        }
+                    }
                 }
             }
+            else {
+                foreach ($key in $L.Left.Keys) {
+                    $r = $L.Left[$key].Row
+                    $ws.Cells["A$r"].Value = $L.Left[$key].Label
+                    $ws.Cells["A${r}:B$r"].Merge = $true
+                    $ws.Cells["C$r"].Value = Get-InstructionValue $instr $key $L.Left[$key]
+                    $ws.Cells["C${r}:D$r"].Merge = $true
+                    $ws.Cells["C${r}:D$r"].Style.Border.Bottom.Style = 'Dotted'
+                }
 
-            foreach ($addr in $L.Headings.Keys) { $ws.Cells[$addr].Value = $L.Headings[$addr] }
+                foreach ($key in $L.Right.Keys) {
+                    $spec = $L.Right[$key]
+                    $r = $spec.Row
+                    $last = if ($spec.ContainsKey('LastRow')) { $spec.LastRow } else { $r }
+                    $ws.Cells["E$r"].Value = $spec.Label
+                    $ws.Cells["E$r"].Style.VerticalAlignment = 'Top'
+                    $ws.Cells["F$r"].Value = Get-InstructionValue $instr $key $spec
+                    $range = $ws.Cells["F${r}:H$last"]
+                    $range.Merge = $true
+                    $range.Style.WrapText = $true
+                    $range.Style.VerticalAlignment = 'Top'
+                    $range.Style.Border.Bottom.Style = 'Dotted'
+                    if ($key -eq 'criticalPts') {
+                        $lines = ([string](Get-Prop $instr $key) -split "`n").Count
+                        $height = [Math]::Max(15, [Math]::Ceiling($lines * 13.5 / ($last - $r + 1)))
+                        for ($k = $r; $k -le $last; $k++) { $ws.Row($k).Height = $height }
+                    }
+                }
+
+                foreach ($addr in $L.Headings.Keys) { $ws.Cells[$addr].Value = $L.Headings[$addr] }
+            }
 
             # ROUTE DETAILS
             $ws.Cells["A$($L.RouteTitleRow)"].Value = 'ROUTE DETAILS'
@@ -285,7 +346,6 @@ function New-RouteCardXlsx {
                 $vehicle.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Property = $_.Name; Value = "$($_.Value)" } } |
                     Export-Excel -ExcelPackage $pkg -WorksheetName 'Vehicle' -AutoSize -PassThru | Out-Null
             }
-            $basic = Get-Prop $card 'basicDetails' $null
             $basicFields = @('driver', 'truck', 'route', 'stops', 'date')
             if ($basic -and @($basicFields | Where-Object { [string](Get-Prop $basic $_) -ne '' }).Count) {
                 $basicSheet = $pkg.Workbook.Worksheets.Add('Basic Details')
@@ -299,6 +359,18 @@ function New-RouteCardXlsx {
                 }
                 $basicSheet.Cells['A:B'].AutoFitColumns()
             }
+            $plannerSheet = $pkg.Workbook.Worksheets.Add('Planner Data')
+            $plannerSheet.Cells['A1'].Value = 'Field'
+            $plannerSheet.Cells['B1'].Value = 'Value'
+            $plannerSheet.Cells['A2'].Value = 'mode'
+            $plannerSheet.Cells['B2'].Value = $mode
+            $dataRow = 3
+            foreach ($property in $savedInstructions.PSObject.Properties) {
+                $plannerSheet.Cells.Item($dataRow, 1).Value = "instruction.$($property.Name)"
+                $plannerSheet.Cells.Item($dataRow, 2).Value = [string]$property.Value
+                $dataRow++
+            }
+            $plannerSheet.Cells['A:B'].AutoFitColumns()
             $pkg.Workbook.Worksheets.MoveToStart($L.Sheet)
             $pkg.Workbook.View.ActiveTab = 0
         }
@@ -336,9 +408,33 @@ function ConvertFrom-RouteCardXlsx {
             if (-not $ws) { throw "Worksheet '$($L.Sheet)' not found in '$Path'." }
             $text = { param($addr) $v = $ws.Cells[$addr].Text; if ($null -eq $v) { '' } else { $v.Trim() } }
 
+            $plannerSheet = $pkg.Workbook.Worksheets['Planner Data']
+            $mode = 'military'
             $instructions = [ordered]@{}
-            foreach ($key in $L.Left.Keys) { $instructions[$key] = & $text "C$($L.Left[$key].Row)" }
-            foreach ($key in $L.Right.Keys) { $instructions[$key] = & $text "F$($L.Right[$key].Row)" }
+            if ($plannerSheet) {
+                for ($dataRow = 2; $dataRow -le $plannerSheet.Dimension.End.Row; $dataRow++) {
+                    $field = [string]$plannerSheet.Cells.Item($dataRow, 1).Value
+                    $storedValue = [string]$plannerSheet.Cells.Item($dataRow, 2).Value
+                    if ($field -eq 'mode') { $mode = $storedValue }
+                    elseif ($field.StartsWith('instruction.')) { $instructions[$field.Substring(12)] = $storedValue }
+                }
+            }
+            if ($mode -notin 'civilian', 'military') { throw "Unsupported route card mode '$mode' in '$Path'." }
+            if ($mode -eq 'military') {
+                foreach ($key in $L.Left.Keys) { $instructions[$key] = & $text "C$($L.Left[$key].Row)" }
+                foreach ($key in $L.Right.Keys) { $instructions[$key] = & $text "F$($L.Right[$key].Row)" }
+            }
+            else {
+                foreach ($side in 'Left', 'Right') {
+                    $valueCol = if ($side -eq 'Left') { 'C' } else { 'F' }
+                    foreach ($key in $script:CivilianLayout[$side].Keys) {
+                        $spec = $script:CivilianLayout[$side][$key]
+                        if ($spec.Source -eq 'instructions') {
+                            $instructions[$key] = [string]$ws.Cells["$valueCol$($spec.Row)"].Value
+                        }
+                    }
+                }
+            }
 
             $serials = [System.Collections.Generic.List[object]]::new()
             $row = $L.FirstSerialRow
@@ -359,6 +455,7 @@ function ConvertFrom-RouteCardXlsx {
             }
             $card = [ordered]@{
                 schemaVersion = 2
+                mode          = $mode
                 title         = (& $text 'A1')
                 instructions  = $instructions
                 serials       = $serials
@@ -376,6 +473,18 @@ function ConvertFrom-RouteCardXlsx {
                     }
                 }
                 $card['basicDetails'] = $basicDetails
+            }
+            if ($mode -eq 'civilian') {
+                if (-not $card.Contains('basicDetails')) { $card['basicDetails'] = [ordered]@{} }
+                foreach ($side in 'Left', 'Right') {
+                    $valueCol = if ($side -eq 'Left') { 'C' } else { 'F' }
+                    foreach ($key in $script:CivilianLayout[$side].Keys) {
+                        $spec = $script:CivilianLayout[$side][$key]
+                        if ($spec.Source -eq 'basicDetails') {
+                            $card['basicDetails'][$key] = [string]$ws.Cells["$valueCol$($spec.Row)"].Value
+                        }
+                    }
+                }
             }
         }
         finally {

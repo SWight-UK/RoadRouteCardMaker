@@ -1,9 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import Planner from './Planner';
 import { getRoute } from './routing/routers';
-import { BASIC_DRAFT_KEY } from './io/basicDraft';
+import { fetchRestrictions } from './restrictions/overpass';
 import { PLANNER_DRAFT_KEY } from './io/plannerDraft';
-import { newRouteCard } from './model/routeCard';
+import { mergeCriticalPoints, newRouteCard } from './model/routeCard';
 
 jest.mock('./components/MapPanel', () => function MockMap() {
     return <div data-testid="map" />;
@@ -12,42 +12,87 @@ jest.mock('./routing/routers', () => ({
     ...jest.requireActual('./routing/routers'),
     getRoute: jest.fn()
 }));
+jest.mock('./restrictions/overpass', () => ({
+    ...jest.requireActual('./restrictions/overpass'),
+    fetchRestrictions: jest.fn()
+}));
 
 beforeEach(() => {
     localStorage.clear();
     getRoute.mockReset();
+    fetchRestrictions.mockReset();
 });
 afterEach(() => jest.restoreAllMocks());
 
-test('reviews and copies the basic draft without changing its original', () => {
-    const basic = {
-        form: { driver: 'Alex', truck: 'T1', route: 'Delivery', stops: 'First, second', date: '2026-10-12' },
-        unit: 'kilometres',
-        legs: [{ from: 'SU 123 456', to: 'SU 234 567', distance: '5', direction: 'N', description: 'Via town' }]
-    };
-    const saved = JSON.stringify(basic);
-    localStorage.setItem(BASIC_DRAFT_KEY, saved);
-    const confirm = jest.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+test('switches modes without losing values and prints only the selected layout', () => {
+    const card = newRouteCard();
+    const oldDraft = '{"legacy":"untouched"}';
+    localStorage.setItem('road-route-card-draft-v1', oldDraft);
+    card.instructions.criticalPts = mergeCriticalPoints('Driver notes', 'Height limit: 4 m');
+    card.instructions.relPt = 'Different release point';
+    card.serials = [{ from: 'SU 123 456', to: 'SU 234 567', route: 'Test road', distance: '5', overrides: {} }];
+    localStorage.setItem(PLANNER_DRAFT_KEY, JSON.stringify(card));
     const { unmount } = render(<Planner />);
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review basic-editor draft' }));
-    expect(screen.getByText('Review draft before copying')).toBeInTheDocument();
-    expect(screen.getByText('SU 123 456')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Copy draft to planner' }));
-    expect(screen.getByLabelText('Driver name')).toHaveValue('');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy draft to planner' }));
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText('Card mode')).toHaveValue('civilian');
+    fireEvent.change(screen.getByLabelText('Driver name'), { target: { value: 'Alex' } });
+    fireEvent.change(screen.getByLabelText('Important notes'), { target: { value: 'Driver notes ' } });
+    expect(screen.getByLabelText('Important notes')).toHaveValue('Driver notes ');
+    expect(screen.getByText('Height limit: 4 m')).toBeInTheDocument();
+    const print = document.querySelector('.print-card');
+    expect(within(print).getByText('Alex')).toBeInTheDocument();
+    expect(within(print).getByText('Test road')).toBeInTheDocument();
+    expect(print).not.toHaveTextContent('Convoy Flags');
+    expect(screen.getByLabelText('Start location (from route table)')).toHaveValue('SU 123 456');
+    expect(screen.getByLabelText('Destination location (from route table)')).toHaveValue('SU 234 567');
+    expect(print).not.toHaveTextContent('Different release point');
+
+    fireEvent.change(screen.getByLabelText('Card mode'), { target: { value: 'military' } });
+    fireEvent.change(screen.getByLabelText('7. Packet Intervals'), { target: { value: '10 min' } });
+    expect(within(print).getByText('10 min')).toBeInTheDocument();
+    expect(print).toHaveTextContent('Convoy Flags');
+    expect(print).not.toHaveTextContent('Alex');
+    fireEvent.change(screen.getByLabelText('Card mode'), { target: { value: 'civilian' } });
     expect(screen.getByLabelText('Driver name')).toHaveValue('Alex');
-    expect(screen.getByLabelText('Stops')).toHaveValue('First, second');
-    expect(localStorage.getItem(BASIC_DRAFT_KEY)).toBe(saved);
-    expect(JSON.parse(localStorage.getItem(PLANNER_DRAFT_KEY)).waypoints).toEqual([]);
+    expect(screen.getByLabelText('Important notes')).toHaveValue('Driver notes ');
+    expect(print).not.toHaveTextContent('10 min');
+    const saved = JSON.parse(localStorage.getItem(PLANNER_DRAFT_KEY));
+    expect(saved).toMatchObject({ mode: 'civilian', instructions: { timeBetweenPackets: '10 min' } });
+    expect(localStorage.getItem('road-route-card-draft-v1')).toBe(oldDraft);
     unmount();
 
-    render(<Planner />);
+    const restored = render(<Planner />);
     expect(screen.getByLabelText('Driver name')).toHaveValue('Alex');
-    expect(screen.getByLabelText('Stops')).toHaveValue('First, second');
-    expect(screen.getByDisplayValue('Via town')).toBeInTheDocument();
-    expect(localStorage.getItem(BASIC_DRAFT_KEY)).toBe(saved);
+    fireEvent.change(screen.getByLabelText('Card mode'), { target: { value: 'military' } });
+    expect(screen.getByLabelText('7. Packet Intervals')).toHaveValue('10 min');
+    expect(screen.getByLabelText(/5\. Location of Release Point/)).toHaveValue('Different release point');
+    restored.unmount();
+    render(<Planner />);
+    expect(screen.getByLabelText('Card mode')).toHaveValue('military');
+    expect(screen.getByLabelText('7. Packet Intervals')).toHaveValue('10 min');
+});
+
+test('restriction checks preserve civilian notes and display updated advisory results', async () => {
+    const card = newRouteCard();
+    card.waypoints = [{ lat: 51.2, lon: -1.8, name: 'A' }, { lat: 51.3, lon: -1.7, name: 'B' }];
+    card.instructions.criticalPts = 'Driver notes ';
+    localStorage.setItem(PLANNER_DRAFT_KEY, JSON.stringify(card));
+    getRoute.mockResolvedValue({
+        truckAware: true, geometry: [[51.2, -1.8], [51.3, -1.7]],
+        legs: [{ distanceM: 1000, durationS: 100, steps: [] }]
+    });
+    fetchRestrictions.mockResolvedValue([{
+        id: 'node/1/maxheight', lat: 51.2, lon: -1.8, onRoute: true, conflict: true,
+        description: 'Height limit: 4 m', osmUrl: 'https://www.openstreetmap.org/node/1'
+    }]);
+    render(<Planner />);
+    fireEvent.click(screen.getByRole('button', { name: 'Plan route' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Check HGV restrictions' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Check HGV restrictions' }));
+    expect(await screen.findByRole('heading', { name: 'Advisory restrictions' })).toBeInTheDocument();
+    expect(document.querySelector('.restriction-notes')).toHaveTextContent('!! Height limit: 4 m');
+    expect(screen.getByLabelText('Important notes')).toHaveValue('Driver notes ');
+    expect(document.querySelector('.print-card')).toHaveTextContent('Height limit: 4 m');
 });
 
 test('preserves a corrupt planner draft until confirmed clearing', () => {
@@ -77,6 +122,12 @@ test('requires replanning after reload or changing the vehicle', async () => {
     expect(screen.getByText(/route is not current/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Plan route' }));
     await waitFor(() => expect(exportButton).toBeEnabled());
+    fireEvent.change(screen.getByLabelText('Card mode'), { target: { value: 'military' } });
+    expect(exportButton).toBeEnabled();
+    fireEvent.click(exportButton);
+    expect(screen.getByRole('button', { name: 'Download .gpx' })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText('Card mode'), { target: { value: 'civilian' } });
+    expect(exportButton).toBeEnabled();
     fireEvent.change(screen.getByLabelText('Height (m)'), { target: { value: '4.2' } });
     expect(exportButton).toBeDisabled();
     expect(screen.getByText(/route is not current/i)).toBeInTheDocument();
@@ -91,7 +142,7 @@ test('does not replace serials when route confirmation is cancelled', () => {
     render(<Planner />);
     fireEvent.click(screen.getByRole('button', { name: 'Plan route' }));
     expect(getRoute).not.toHaveBeenCalled();
-    expect(screen.getByDisplayValue('Manual start')).toBeInTheDocument();
+    expect(screen.getByLabelText('Leg 1 From')).toHaveValue('Manual start');
 });
 
 test('does not apply a routing response after the card changes', async () => {

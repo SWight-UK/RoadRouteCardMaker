@@ -1,5 +1,5 @@
 import {
-    INSTRUCTION_ITEMS, INSTRUCTION_FIELDS, SCHEMA_VERSION, newRouteCard, normaliseRouteCard, validateRouteCard, migrateInstructionsV1,
+    INSTRUCTION_ITEMS, INSTRUCTION_FIELDS, SCHEMA_VERSION, newRouteCard, normaliseRouteCard, validateRouteCard, migrateInstructionsV1, splitCriticalPoints,
 } from './routeCard';
 
 test('instruction items are numbered 1-16 in sequence with field-book labels', () => {
@@ -13,9 +13,16 @@ test('instruction items are numbered 1-16 in sequence with field-book labels', (
     expect(new Set(keys).size).toBe(keys.length);
 });
 
+test('separates advisory results from notes using Windows line endings', () => {
+    expect(splitCriticalPoints('Driver notes \r\n--- OSM restrictions (verify locally) ---\r\nHeight limit')).toEqual({
+        notes: 'Driver notes ', restrictions: 'Height limit'
+    });
+});
+
 test('new cards carry the field-book defaults', () => {
     const card = newRouteCard();
     expect(card.schemaVersion).toBe(2);
+    expect(card.mode).toBe('civilian');
     expect(card.instructions).toMatchObject({
         vehDistDayMway: '100 m', vehDistDayARoads: '50 m', vehDistNightMway: '50 m', vehDistNightARoads: '50 m',
         lts: 'Dipped', tfc: 'Varying',
@@ -41,6 +48,7 @@ test('normaliseRouteCard upgrades v1 cards and keeps v2 values', () => {
     const v1 = { schemaVersion: 1, instructions: { movFrom: 'X', date: '2026-01-02', timePastSp: '' }, serials: [] };
     expect(validateRouteCard(v1)).toEqual([]);
     const n = normaliseRouteCard(v1);
+    expect(n.mode).toBe('military');
     expect(n.schemaVersion).toBe(SCHEMA_VERSION);
     expect(n.instructions.timeDateSp).toBe('02/01/2026');
     expect(n.instructions).not.toHaveProperty('date');

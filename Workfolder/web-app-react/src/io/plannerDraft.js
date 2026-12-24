@@ -1,6 +1,5 @@
-import { BASIC_FORM_FIELDS } from './basicDraft';
 import { parseCard } from './cardJson';
-import { newRouteCard } from '../model/routeCard';
+import { CARD_MODES, DETAIL_FIELDS, newRouteCard } from '../model/routeCard';
 
 export const PLANNER_DRAFT_KEY = 'road-route-planner-draft-v1';
 
@@ -15,9 +14,9 @@ const validStep = step => isRecord(step) && optionalString(step.road) && optiona
     (!step.shape || (Array.isArray(step.shape) && step.shape.every(isPoint)));
 
 export function isUsablePlannerCard(card) {
-    return isRecord(card) && isRecord(card.instructions) &&
+    return isRecord(card) && CARD_MODES.includes(card.mode) && isRecord(card.instructions) &&
         Object.values(card.instructions).every(value => typeof value === 'string') &&
-        isRecord(card.basicDetails) && BASIC_FORM_FIELDS.every(key => typeof card.basicDetails[key] === 'string') &&
+        isRecord(card.basicDetails) && DETAIL_FIELDS.every(key => typeof card.basicDetails[key] === 'string') &&
         isRecord(card.vehicle) && isRecord(card.settings) &&
         ['heightM', 'widthM', 'lengthM', 'weightT', 'axleLoadT'].every(key =>
             typeof card.vehicle[key] === 'string' || (typeof card.vehicle[key] === 'number' && Number.isFinite(card.vehicle[key]))) &&
@@ -45,7 +44,7 @@ export function isUsablePlannerCard(card) {
 export function parsePlannerCard(text) {
     const raw = JSON.parse(text);
     if (!isRecord(raw) || (raw.basicDetails !== undefined && (!isRecord(raw.basicDetails) ||
-        BASIC_FORM_FIELDS.some(key => !optionalString(raw.basicDetails[key])))) ||
+        DETAIL_FIELDS.some(key => !optionalString(raw.basicDetails[key])))) ||
         (raw.vehicle !== undefined && !isRecord(raw.vehicle)) ||
         (raw.settings !== undefined && !isRecord(raw.settings))) {
         throw new Error('The route card contains invalid planner data.');

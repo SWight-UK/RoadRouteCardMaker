@@ -3,8 +3,9 @@
 A small collection of tools for creating and printing truck route cards.
 
 The React app provides an OpenStreetMap-based route planner, vehicle settings,
-editable route cards and GPX export for ATAK. It also retains the basic editor
-and usage guide. It is a planning aid: independently check grid references,
+editable route cards and GPX export for ATAK, with civilian and
+advanced/military card modes in one planner. It is a
+planning aid: independently check grid references,
 road conditions, vehicle dimensions, weight limits and other restrictions
 before travelling. It is not an approved operational tool.
 
@@ -29,14 +30,14 @@ npm start
 ```
 
 Click the map or search to add waypoints, enter the vehicle dimensions and
-select **Plan route**. Add intermediate waypoints for stops and record halt
-details in the instructions. Review the route, restrictions and editable
+select **Plan route**. Add intermediate waypoints for stops and record stop
+details in the card. Review the route, restrictions and editable
 serials before printing or exporting. The
 [web app guide](Workfolder/web-app-react/README.md) explains GPX export,
-draft migration, privacy and limitations.
+card modes, privacy and limitations.
 
-The planner and basic editor keep separate browser-local drafts. Browser storage
-is not a backup: export JSON for safekeeping. Map, search, routing and
+The planner keeps a browser-local draft. Browser storage is not a backup:
+export JSON for safekeeping. Map, search, routing and
 restriction providers receive relevant locations and potentially vehicle
 details; use fictional or non-sensitive data with public services.
 
